@@ -160,7 +160,7 @@ function PendingConnectionLine({ connection }: { connection: PendingConnection }
  */
 export interface CanvasCommands {
   /** Re-runs layout and commits the result as a single LayoutScape action: one undo. */
-  relayout: (mode?: LayoutMode) => void;
+  relayout: (mode?: LayoutMode, txId?: string) => void;
   focus: (id: ObjectId) => void;
   /** Clears the store selection; the canvas synchronizes its visual selection mirror. */
   clearSelection: () => void;
@@ -458,11 +458,11 @@ function CanvasSurface({
   }, [getInternalNode]);
 
   const relayout = useCallback(
-    (mode: LayoutMode = layoutMode) => {
+    (mode: LayoutMode = layoutMode, txId?: string) => {
       if (readOnly) return;
       const current = useScapeStore.getState().scape;
       if (!current) return;
-      dispatchTx([layoutAction(current, mode, measuredSizes())]);
+      dispatchTx([layoutAction(current, mode, measuredSizes())], txId);
       // React Flow measures nodes after the store update has rendered. Fitting immediately
       // frames the *old* positions, which made Tidy look indistinguishable from Fit. Two
       // frames ensure the new left-to-right layout is measured before the camera moves.

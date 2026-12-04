@@ -49,7 +49,7 @@ export interface ApplyOptions {
   dispatch: (action: Action) => boolean;
   onEvent: (event: GenerationEvent) => void;
   /** Wired to the canvas by the app shell, so this module never imports src/canvas. */
-  requestLayout?: () => void;
+  requestLayout?: (txId?: string) => void;
   txId?: string;
   /**
    * Object types this generation may create. Empty or absent means no constraint.
@@ -217,7 +217,7 @@ export function createApplier(options: ApplyOptions): Applier {
     });
 
     // Reflow every few actions rather than every one — the canvas would thrash otherwise.
-    if (created.length > 0 && applied % LAYOUT_EVERY === 0) options.requestLayout?.();
+    if (created.length > 0 && applied % LAYOUT_EVERY === 0) options.requestLayout?.(txId);
 
     return "Applied.";
   };
@@ -229,7 +229,7 @@ export function createApplier(options: ApplyOptions): Applier {
     skipped: () => skipped,
     createdIds: () => [...created],
     finish: () => {
-      if (created.length > 0) options.requestLayout?.();
+      if (created.length > 0) options.requestLayout?.(txId);
     },
   };
 }

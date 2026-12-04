@@ -42,7 +42,7 @@ const IDLE: GenerationState = {
 
 export interface UseGenerationOptions {
   /** Wired to the canvas by the app shell so this module never imports src/canvas. */
-  requestLayout?: () => void;
+  requestLayout?: (txId?: string) => void;
   beforeRun?: () => Promise<void>;
   afterRun?: (partial: boolean) => Promise<void>;
 }
@@ -278,7 +278,6 @@ export function useGeneration({ requestLayout, beforeRun, afterRun }: UseGenerat
     }
     useScapeStore.getState().undo();
     setState(IDLE);
-    requestLayout?.();
   }, [state.txId, requestLayout]);
 
   const dismiss = useCallback(() => setState(IDLE), []);
