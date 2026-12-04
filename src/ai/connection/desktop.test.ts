@@ -207,6 +207,7 @@ describe("Claude plan via native Claude Code", () => {
       (error: unknown) => error,
     );
     expect(String(failure)).toContain("Claude plan usage limit reached.");
+    expect(String(failure)).toContain("Options → Model");
     expect(
       invoke.mock.calls.every(([command]) => ["claude_status", "claude_request"].includes(command)),
     ).toBe(true);

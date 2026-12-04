@@ -119,11 +119,13 @@ it("aborts old answers as soon as typing resumes and clears stale command chips"
     refresh();
   });
   expect(signal.aborted).toBe(true);
-  expect(latest.suggestion).toBeNull();
+  // The old route stays visible while typing, but never its command.
+  expect(latest.suggestion?.command).toBeUndefined();
+  const before = latest.suggestion;
   await act(async () => {
     finish({ source: "jev", ms: 10, intent: { value: "ask", confidence: 1 } });
   });
-  expect(latest.suggestion).toBeNull();
+  expect(latest.suggestion).toBe(before);
 });
 import { useState } from "react";
 

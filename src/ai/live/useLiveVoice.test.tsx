@@ -35,10 +35,11 @@ afterEach(() => {
   remote.request.mockReset();
 });
 
-function mount(jevKey = "", failed = false, jevOnly = false) {
+function mount(jevKey = "", failed = false, jevOnly = false, confirmAmbiguity = false) {
   const sent: string[] = [];
   const routes: SendRoute[] = [];
   const commands: string[] = [];
+  const confirmations: string[] = [];
   let latest!: ReturnType<typeof useLiveVoice>;
   let setBusy!: (busy: boolean) => void;
   function Probe() {
@@ -56,6 +57,7 @@ function mount(jevKey = "", failed = false, jevOnly = false) {
         routes.push(route);
       },
       onCommand: (command) => commands.push(command.kind),
+      ...(confirmAmbiguity ? { onAmbiguous: (text: string) => confirmations.push(text) } : {}),
     });
     return null;
   }
@@ -64,6 +66,7 @@ function mount(jevKey = "", failed = false, jevOnly = false) {
     sent,
     routes,
     commands,
+    confirmations,
     live: () => latest,
     busy: (b: boolean) => act(() => setBusy(b)),
   };
@@ -76,6 +79,15 @@ const wait = (ms: number) =>
   });
 
 describe("live voice", () => {
+  it("holds ambiguous speech for confirmation without sending it", async () => {
+    vi.useFakeTimers();
+    const { sent, confirmations, live } = mount("", false, false, true);
+    act(() => live().push("A fictional launch roadmap"));
+    await wait(SETTLE_MS);
+    expect(sent).toEqual([]);
+    expect(confirmations).toEqual(["A fictional launch roadmap"]);
+    expect(live().entries[0].stage).toBe("skipped");
+  });
   it("runs each phrase after a short settle, in spoken order, one at a time", async () => {
     vi.useFakeTimers();
     const { sent, live, busy } = mount();

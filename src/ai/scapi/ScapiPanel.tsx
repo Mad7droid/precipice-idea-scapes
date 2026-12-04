@@ -204,7 +204,7 @@ export function ScapiPanel({
   const liveStatus = statusFor(last, streaming);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col bg-surface">
+    <div className="relative flex h-full w-full min-h-0 min-w-0 flex-col bg-surface">
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveStatus}
       </p>
@@ -320,7 +320,7 @@ function EmptyState({
       <p className="text-base font-[var(--weight-emph)] text-fg">Ask about this scape.</p>
       <p className="mt-1 text-sm text-fg-secondary">
         Scapi can read every object on the canvas. Ask answers questions without changing your work.
-        Choose Edit to make changes.
+        Describe a change to edit the canvas. Scapi asks when your intent is unclear.
       </p>
       {suggestions.length > 0 && (
         <div className="mt-4 grid gap-2">

@@ -251,7 +251,8 @@ export function AgentsPanel() {
     <section>
       <p className="text-xs text-fg-secondary">
         Let Claude, Codex and other agents read and build on your scapes. They work on the copy on
-        this device, through the same undo as your own edits.
+        this device, through the same undo as your own edits. To choose the model answering in
+        Scapi, open Settings → AI.
       </p>
 
       <div className="mt-4">
@@ -275,25 +276,27 @@ export function AgentsPanel() {
             ))}
           </div>
         )}
-        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Agent">
-          {CLIENTS.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              role="tab"
-              aria-selected={client === entry.id}
-              onClick={() => setClient(entry.id)}
-              className={
-                "rounded-full border px-2.5 py-1 text-2xs transition-colors duration-instant " +
-                (client === entry.id
-                  ? "border-strong bg-raised text-fg"
-                  : "border-subtle text-fg-secondary hover:bg-hover")
-              }
-            >
-              {entry.label}
-            </button>
-          ))}
-        </div>
+        {(desktop || cloudAvailable) && (
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Agent">
+            {CLIENTS.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                role="tab"
+                aria-selected={client === entry.id}
+                onClick={() => setClient(entry.id)}
+                className={
+                  "rounded-full border px-2.5 py-1 text-2xs transition-colors duration-instant " +
+                  (client === entry.id
+                    ? "border-strong bg-raised text-fg"
+                    : "border-subtle text-fg-secondary hover:bg-hover")
+                }
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        )}
         {desktop && where === "local" ? (
           <LocalSetup client={client} />
         ) : cloudAvailable ? (
@@ -322,7 +325,10 @@ export function AgentsPanel() {
           </>
         ) : (
           <p className="mt-2 text-xs text-fg-tertiary">
-            Cloud agents aren't available in this version of Precipice. Use a local agent instead.
+            This browser build has no cloud-agent connection configured. Use the Precipice Mac app
+            to add Codex, Claude Desktop or Cursor on this Mac. For development in this browser,
+            configure your agent to run node with the absolute path to mcp/server.mjs in your
+            Precipice checkout, restart the agent, then connect the Developer bridge below.
           </p>
         )}
       </div>

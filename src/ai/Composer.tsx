@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MAX_INSTRUCTIONS } from "@/core/types";
+import { isDesktop } from "@/desktop/runtime";
 import { Button } from "@/design/Button";
 import { ScapiActionIcon } from "@/components/scapi/ScapiActionIcon";
 import { Select } from "@/design/Select";
-import { DotMatrix } from "./DotMatrix";
 import { InstructionsPill } from "./Instructions";
 import type { Scope } from "./prompt";
 import { MODELS, webSearchUnavailableReason, type ModelChoice } from "./models";
@@ -11,11 +11,13 @@ import { Elapsed, MicButton } from "@/dictation/MicButton";
 import { useDictation } from "@/dictation/useDictation";
 import { appendPhrase } from "@/dictation/vocabulary";
 import { decide } from "./router/decide";
+import { heuristicRoute } from "./router/heuristics";
+import { requiresIntentConfirmation } from "./router/intentGate";
 import { describeCommand } from "./router/commands";
 import { useRoute } from "./router/useRoute";
 import { LiveHistory, LiveLine } from "./live/LivePanel";
 import { useLiveVoice } from "./live/useLiveVoice";
-import { ALL_LOCKS, DIMENSION_NAMES, NO_LOCKS, PILL, TypePicker } from "./ComposerParts";
+import { ALL_LOCKS, DIMENSION_NAMES, NO_LOCKS, TypeChecklist, typesLabel } from "./ComposerParts";
 import type { LocalCommand, RouteContext, RouteDimension, SendRoute } from "./router/types";
 
 /** Auto-grow to six lines, then scroll. Roughly six × --leading-base plus the padding. */
@@ -43,7 +45,7 @@ export interface ComposerRouting {
 export interface ComposerProps {
   models?: ModelChoice[];
   /** `route` is present only when route chips are on, and is what the controls showed. */
-  onSend: (request: string, route?: SendRoute) => void;
+  onSend: (request: string, route?: SendRoute) => void | boolean;
   value?: string;
   onValueChange?: (value: string) => void;
   sendLabel?: string;
@@ -51,6 +53,7 @@ export interface ComposerProps {
   busy: boolean;
   modelId: string;
   onModelChange: (modelId: string) => void;
+  onManageModels?: () => void;
   scope: Scope;
   onScopeChange: (scope: Scope) => void;
   /** Object types this generation may create. Empty means no constraint — every type. */
@@ -125,6 +128,7 @@ export function Composer({
   busy,
   modelId,
   onModelChange,
+  onManageModels,
   scope,
   onScopeChange,
   types,
@@ -231,13 +235,35 @@ export function Composer({
   const showWebSearch = asking && !!onWebSearchChange;
   const setValue = onValueChange ?? setLocalValue;
   const [focused, setFocused] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsRoot = useRef<HTMLDivElement>(null);
+  const setOptions = (open: boolean) => {
+    setOptionsOpen(open);
+    // Routing holds still while the options are open, so a choice is never changed under you.
+    route.hold(open);
+  };
+  useEffect(() => {
+    if (!optionsOpen) return;
+    const away = (event: MouseEvent) => {
+      if (!optionsRoot.current?.contains(event.target as Node)) setOptions(false);
+    };
+    const escape = (event: KeyboardEvent) => event.key === "Escape" && setOptions(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [optionsOpen]);
   const localTextarea = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? localTextarea;
   // Phrases can land faster than React re-renders, so each one appends to the latest draft.
   const latest = useRef(value);
   latest.current = value;
   // Live voice: phrases run as they are heard instead of collecting in the draft.
-  const liveAvailable = liveBusy !== undefined && !!routing && !!mode && !!onModeChange;
+  const voiceAvailable = isDesktop();
+  const liveAvailable =
+    voiceAvailable && liveBusy !== undefined && !!routing && !!mode && !!onModeChange;
   const [live, setLive] = useState(false);
   const liveRef = useRef(false);
   liveRef.current = live;
@@ -256,6 +282,13 @@ export function Composer({
     busy: !!liveBusy,
     failed: !!liveFailed,
     onSend: (text, route) => onSend(text, route),
+    onAmbiguous: (text, route) => {
+      dictation.cancel();
+      setLive(false);
+      liveVoice.clear();
+      setValue(text);
+      setConfirmIntent({ text, route });
+    },
     ...(routing?.onCommand ? { onCommand: routing.onCommand } : {}),
   });
   const dictation = useDictation((phrase) => {
@@ -307,14 +340,79 @@ export function Composer({
     el.style.overflowY = el.scrollHeight > MAX_HEIGHT_PX ? "auto" : "hidden";
   }, [value]);
 
-  const canSend = value.trim().length > 0 && !busy && !disabled && !dictation.active;
+  const [classifying, setClassifying] = useState(false);
+  const sendingRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => sendingRequest.current?.abort(), []);
+  const [confirmIntent, setConfirmIntent] = useState<{ text: string; route: SendRoute } | null>(
+    null,
+  );
+  useEffect(
+    () => setConfirmIntent((current) => (current?.text === value.trim() ? current : null)),
+    [value],
+  );
+  const canSend =
+    value.trim().length > 0 && !busy && !disabled && !dictation.active && !classifying;
 
-  const send = () => {
+  const send = async () => {
     if (!canSend) return;
-    // Sending never waits on routing: it uses exactly the route the controls show now.
-    if (decision) onSend(value.trim(), decision.route);
-    else onSend(value.trim());
-    if (controlledValue === undefined) setValue("");
+    const text = value.trim();
+    let sendRoute: SendRoute | undefined;
+    if (routingOn) {
+      const request = new AbortController();
+      sendingRequest.current?.abort();
+      sendingRequest.current = request;
+      setClassifying(true);
+      try {
+        // Resolve this exact draft at send time; never act on a stale typing suggestion.
+        const context = getRouteContext();
+        let suggestion = heuristicRoute(text, context);
+        let routingFailed = false;
+        if (routing?.jevKey.trim()) {
+          const { requestJev } = await import("./router/jev");
+          const result = await requestJev(text, context, routing.jevKey, {
+            signal: request.signal,
+          });
+          if (result.ok) suggestion = result.suggestion;
+          else routingFailed = true;
+        }
+        const next = decide(
+          { intent: "edit", scope, types, modelId, webSearch: !!webSearch, selectionCount },
+          suggestion,
+          locked,
+        );
+        if (request.signal.aborted || latest.current.trim() !== text) return;
+        if (requiresIntentConfirmation(suggestion, next, routingFailed)) {
+          setConfirmIntent({ text, route: next.route });
+          return;
+        }
+        sendRoute = next.route;
+      } catch {
+        if (!request.signal.aborted && latest.current.trim() === text) {
+          setConfirmIntent({
+            text,
+            route: {
+              intent: "edit",
+              scope: selectionCount ? scope : "scape",
+              types,
+              modelId,
+              webSearch: false,
+              deep: false,
+              routed: [],
+            },
+          });
+        }
+        return;
+      } finally {
+        if (sendingRequest.current === request) {
+          sendingRequest.current = null;
+          setClassifying(false);
+        }
+      }
+    }
+    if (onSend(text, sendRoute) === false) return;
+    // Clear through the same setter for both local and controlled drafts. The editor owns the
+    // value, but the composer still owns the send lifecycle and must not leave sent text behind.
+    setValue("");
   };
 
   // Commands, like sends, wait for dictation to finish and never run on their own.
@@ -353,21 +451,37 @@ export function Composer({
           : decider === "fallback"
             ? "Jev did not answer; on-device routing stands."
             : "Reading your draft…";
-  const autoLabel =
-    decider === "jev-asking"
-      ? null
-      : decider === "jev"
-        ? "Jev"
-        : decider === "failed"
-          ? "Jev failed"
-          : decider === "fallback"
-            ? "local"
-            : "auto";
+  const autoNote =
+    decider === "failed"
+      ? `Jev could not route this draft (${route.jevError}). Your own choices apply.`
+      : decider === "jev-asking"
+        ? "Jev is reading your draft…"
+        : routed.length > 0
+          ? `${decider === "jev" ? "Jev" : "Auto"} set ${routed
+              .map((d) => DIMENSION_NAMES[d])
+              .join(", ")} from your draft.`
+          : "Auto-routing follows your draft. Anything you change here sticks.";
+  const scopeOptions = [
+    { value: "scape", label: "Whole scape" },
+    ...(selectionCount > 0 ? [{ value: "selection", label: `Selection (${selectionCount})` }] : []),
+  ];
+  const modelLabel = models.find((m) => m.id === effectiveModel)?.label ?? "Model";
+  const summary = [
+    connecting ? "Connect only" : null,
+    showScope || asking
+      ? (scopeOptions.find((o) => o.value === effectiveScope)?.label ?? "Whole scape")
+      : null,
+    showTypes && !connecting ? typesLabel(effectiveTypes, availableTypes) : null,
+    showWebSearch && effectiveWebSearch && !webSearchUnavailable ? "Web" : null,
+    modelLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div
       className={
-        "w-full rounded-2xl border bg-raised shadow-sm transition-[border-color,box-shadow] duration-fast ease-out " +
+        "relative w-full rounded-2xl border bg-raised shadow-sm transition-[border-color,box-shadow] duration-fast ease-out " +
         (focused ? "border-focus shadow-md" : "border-default")
       }
     >
@@ -392,7 +506,7 @@ export function Composer({
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onKeyDown={(e) => {
-          if (dictation.handleShortcut(e)) return;
+          if (voiceAvailable && dictation.handleShortcut(e)) return;
           // A recognised command runs on plain Enter; Cmd+Enter still sends it as a request.
           if (
             command &&
@@ -452,199 +566,249 @@ export function Composer({
         </div>
       )}
 
-      {/* Icon row, inside the well. */}
-      <div
-        className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 pt-1"
-        // A chip under the pointer, or focused with its menu open, never moves under it.
-        onPointerEnter={() => route.hold(true)}
-        onPointerLeave={() => route.hold(false)}
-        onFocus={() => route.hold(true)}
-        onBlur={() => route.hold(false)}
-      >
-        {routingOn && (routed.length > 0 || route.pending || route.jev !== "off") && (
-          <button
-            type="button"
-            onClick={() => setLocked(ALL_LOCKS)}
-            title={autoTitle}
-            aria-label={autoTitle}
-            data-decider={decider}
-            // Shrinks and truncates first so Send never wraps onto its own line (1440px with
-            // "Connect ChatGPT" in the model pill).
-            className={
-              PILL +
-              " min-w-0 max-w-[12rem] shrink truncate" +
-              (decider === "failed"
-                ? " text-danger"
-                : decider === "fallback"
-                  ? " text-fg-secondary"
-                  : " text-fg-accent")
-            }
-          >
-            {autoLabel === null ? (
-              <DotMatrix label="Jev" />
-            ) : routed.length > 0 || decider !== "local" ? (
-              autoLabel
-            ) : (
-              <DotMatrix label="auto" />
-            )}
-          </button>
-        )}
-        {mode && onModeChange && (
-          <div
-            className={
-              "flex items-center rounded-full border border-subtle p-0.5" +
-              // Unsure band: the mode was set, but the runner-up is offered beside it.
-              (decision?.alternative ? " ring-1 ring-[var(--border-focus)]" : "")
-            }
-            role="group"
-            aria-label="Scapi mode"
-          >
-            {(["ask", "edit"] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={effectiveMode === option}
-                disabled={busy}
-                onClick={() => {
-                  lock("intent");
-                  onModeChange(option);
-                }}
-                className={
-                  "rounded-full px-2.5 py-0.5 transition-colors duration-instant ease-out " +
-                  // A pressed segment is selection, not an action. Its warm surface, accent
-                  // label and hairline ring make the current mode clear without competing with
-                  // Send's solid action fill.
-                  (effectiveMode === option
-                    ? "bg-selected font-medium text-fg-accent shadow-sm ring-1 ring-[var(--border-focus)]"
-                    : "text-fg-secondary hover:bg-hover hover:text-fg")
-                }
-              >
-                {option === "ask" ? "Ask" : "Edit"}
-              </button>
-            ))}
-          </div>
-        )}
-        {decision?.alternative && decision.alternative !== "connect" && onModeChange && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              lock("intent");
-              onModeChange(decision.alternative as "ask" | "edit");
-            }}
-            className={PILL}
-          >
-            or {decision.alternative === "ask" ? "Ask" : "Edit"}?
-          </button>
-        )}
-        {connecting && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              lock("intent");
-              onModeChange?.("edit");
-            }}
-            title="Only draws relationships between existing objects. Click for an ordinary edit."
-            className={PILL + " text-fg-accent"}
-          >
-            Connect only ✕
-          </button>
-        )}
-        {(showScope || asking) && (
-          <Select
-            variant="pill"
-            label="Scope"
-            value={effectiveScope}
-            onChange={(v) => {
-              lock("scope");
-              onScopeChange(v as Scope);
-            }}
-            options={[
-              { value: "scape", label: "Whole scape" },
-              ...(selectionCount > 0
-                ? [{ value: "selection", label: `Selection (${selectionCount})` }]
-                : []),
-            ]}
-            disabled={busy}
-          />
-        )}
-        {showTypes && (
-          <TypePicker
-            types={effectiveTypes}
-            onChange={(next) => {
-              lock("types");
-              onTypesChange(next);
-            }}
-            disabled={busy}
-            {...(availableTypes ? { availableTypes } : {})}
-          />
-        )}
-        {showInstructions && onInstructionsChange && (
-          <InstructionsPill
-            value={instructions ?? ""}
-            onChange={onInstructionsChange}
-            maxLength={maxInstructions}
-            disabled={busy}
-            {...(globalInstructions ? { globalInstructions } : {})}
-            {...(onEditGlobalInstructions ? { onEditGlobal: onEditGlobalInstructions } : {})}
-          />
-        )}
-        {showWebSearch && (
-          <label
-            className={
-              "mono flex items-center gap-1.5 rounded-full border border-subtle px-2.5 py-1 " +
-              "normal-case tracking-normal text-fg-secondary " +
-              (webSearchUnavailable ? "opacity-40" : "cursor-pointer hover:text-fg")
-            }
-            title={
-              webSearchUnavailable
-                ? webSearchUnavailableReason(effectiveModel)
-                : "Let Scapi search the web for this question"
-            }
-          >
-            <input
-              type="checkbox"
-              checked={!!effectiveWebSearch && !webSearchUnavailable}
-              onChange={(event) => {
-                lock("webSearch");
-                onWebSearchChange?.(event.target.checked);
+      {confirmIntent && (
+        <div
+          role="group"
+          aria-label="Confirm request intent"
+          className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-subtle bg-inset px-3 py-2"
+        >
+          <span className="flex-1 text-xs text-fg-secondary">Answer or edit the canvas?</span>
+          {(["ask", "edit"] as const).map((intent) => (
+            <Button
+              key={intent}
+              size="sm"
+              variant="secondary"
+              disabled={!canSend}
+              onClick={() => {
+                if (!canSend || value.trim() !== confirmIntent.text) return;
+                const accepted = onSend(confirmIntent.text, {
+                  ...confirmIntent.route,
+                  intent,
+                  webSearch: intent === "ask" ? !!effectiveWebSearch : false,
+                });
+                if (accepted === false) return;
+                setConfirmIntent(null);
+                setValue("");
               }}
-              disabled={busy || webSearchUnavailable}
-              className="accent-[var(--accent)]"
-            />
-            Search web
-          </label>
-        )}
-        <Select
-          variant="pill"
-          label="Model"
-          value={effectiveModel}
-          onChange={(next) => {
-            lock("tier");
-            onModelChange(next);
-          }}
-          options={models.map((m) => ({ value: m.id, label: m.label, title: m.hint }))}
-          disabled={busy}
-        />
-
-        <div className="ml-auto flex items-center gap-1.5">
-          {slot}
-          {live ? null : busy ? (
-            <span className="mono hidden sm:inline">
-              <DotMatrix label="working" />
-            </span>
-          ) : (
-            <span
-              // With Live in the row, the hint yields first so Send never wraps to a new line.
-              className={"mono hidden " + (liveAvailable ? "2xl:inline" : "sm:inline")}
-              title="Send with Command or Control + Enter"
             >
-              ⌘↵ to send
+              {intent === "ask" ? "Answer" : "Edit"}
+            </Button>
+          ))}
+          <Button size="sm" variant="ghost" onClick={() => setConfirmIntent(null)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+
+      {/*
+        One row that never reflows while typing: the mode, one options pill that summarises
+        everything else, then voice and send. Routing changes what the pill says, never which
+        controls exist, so nothing jumps under the cursor.
+      */}
+      <div
+        className="relative flex min-w-0 items-center gap-1.5 px-3 pb-2.5 pt-1"
+        // A control under the pointer, or focused with its menu open, never moves under it.
+        onPointerEnter={() => route.hold(true)}
+        onPointerLeave={() => route.hold(optionsOpen)}
+        onFocus={() => route.hold(true)}
+        onBlur={() => route.hold(optionsOpen)}
+      >
+        <div className="min-w-0 flex-1" ref={optionsRoot}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={optionsOpen}
+            aria-label={`Options: ${summary}`}
+            title={routingOn ? `${summary}. ${autoTitle}` : summary}
+            data-decider={routingOn ? decider : undefined}
+            onClick={() => setOptions(!optionsOpen)}
+            className="inline-flex max-w-[min(14rem,100%)] items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-fg-secondary transition-colors duration-instant ease-out hover:bg-hover hover:text-fg active:bg-selected"
+          >
+            {routingOn && (
+              // Fixed size whatever its state, so who-decided never changes the pill's width.
+              <span
+                aria-hidden
+                className={
+                  "h-1.5 w-1.5 shrink-0 rounded-full " +
+                  (decider === "jev-asking"
+                    ? "bg-[var(--accent)] motion-safe:animate-pulse"
+                    : decider === "failed"
+                      ? "bg-danger"
+                      : routed.length > 0
+                        ? "bg-[var(--accent)]"
+                        : "bg-[var(--border-default)]")
+                }
+              />
+            )}
+            <span className="min-w-0 truncate">
+              {modelLabel} ·{" "}
+              {effectiveScope === "selection" ? `Selection (${selectionCount})` : "Scape"}
+              {showWebSearch && effectiveWebSearch && !webSearchUnavailable ? " · Web" : ""}
             </span>
+            <svg
+              width="10"
+              height="10"
+              viewBox="0 0 10 10"
+              aria-hidden
+              className={"shrink-0" + (optionsOpen ? " rotate-180" : "")}
+            >
+              <path d="M2 6.5 5 3.5l3 3" stroke="currentColor" strokeWidth="1.4" fill="none" />
+            </svg>
+          </button>
+          {optionsOpen && (
+            <div
+              role="dialog"
+              aria-label="Options"
+              className="absolute bottom-full left-3 z-20 mb-1 w-[19rem] max-w-[calc(100%-1.5rem)] rounded-xl border border-subtle bg-raised p-3 shadow-md"
+            >
+              {routingOn && (
+                <div className="mb-3 flex items-start gap-2 border-b border-subtle pb-3 text-xs text-fg-secondary">
+                  <span className="min-w-0 flex-1">{autoNote}</span>
+                  {routed.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setLocked(ALL_LOCKS)}
+                      className="shrink-0 text-fg-accent hover:underline"
+                    >
+                      Use mine
+                    </button>
+                  )}
+                </div>
+              )}
+              {connecting && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    lock("intent");
+                    onModeChange?.("edit");
+                  }}
+                  className="mb-3 w-full rounded-md border border-subtle px-2.5 py-1.5 text-left text-sm text-fg-secondary hover:bg-hover hover:text-fg"
+                >
+                  Only draws connections — make it a full edit
+                </button>
+              )}
+              <dl className="grid grid-cols-[4.5rem_1fr] items-center gap-x-3 gap-y-2.5 text-sm">
+                {(showScope || asking) && (
+                  <>
+                    <dt className="text-fg-tertiary">Scope</dt>
+                    <dd>
+                      <Select
+                        label="Scope"
+                        value={effectiveScope}
+                        onChange={(v) => {
+                          lock("scope");
+                          onScopeChange(v as Scope);
+                        }}
+                        options={scopeOptions}
+                        disabled={busy}
+                        className="w-full"
+                      />
+                    </dd>
+                  </>
+                )}
+                {showTypes && (
+                  <>
+                    <dt className="self-start pt-1 text-fg-tertiary">Create</dt>
+                    <dd>
+                      <TypeChecklist
+                        types={effectiveTypes}
+                        onChange={(next) => {
+                          lock("types");
+                          onTypesChange(next);
+                        }}
+                        disabled={busy}
+                        {...(availableTypes ? { availableTypes } : {})}
+                      />
+                    </dd>
+                  </>
+                )}
+                {showWebSearch && (
+                  <>
+                    <dt className="text-fg-tertiary">Web</dt>
+                    <dd>
+                      <label
+                        className={
+                          "flex items-center gap-2 text-fg-secondary " +
+                          (webSearchUnavailable ? "opacity-40" : "cursor-pointer hover:text-fg")
+                        }
+                        title={
+                          webSearchUnavailable
+                            ? webSearchUnavailableReason(effectiveModel)
+                            : "Let Scapi search the web for this question"
+                        }
+                      >
+                        <input
+                          type="checkbox"
+                          checked={!!effectiveWebSearch && !webSearchUnavailable}
+                          onChange={(event) => {
+                            lock("webSearch");
+                            onWebSearchChange?.(event.target.checked);
+                          }}
+                          disabled={busy || webSearchUnavailable}
+                          className="accent-[var(--accent)]"
+                        />
+                        Search the web
+                      </label>
+                    </dd>
+                  </>
+                )}
+                {showInstructions && onInstructionsChange && (
+                  <>
+                    <dt className="text-fg-tertiary">Rules</dt>
+                    <dd>
+                      <InstructionsPill
+                        value={instructions ?? ""}
+                        onChange={onInstructionsChange}
+                        maxLength={maxInstructions}
+                        disabled={busy}
+                        {...(globalInstructions ? { globalInstructions } : {})}
+                        {...(onEditGlobalInstructions
+                          ? { onEditGlobal: onEditGlobalInstructions }
+                          : {})}
+                      />
+                    </dd>
+                  </>
+                )}
+                <dt className="text-fg-tertiary">Model</dt>
+                <dd>
+                  <Select
+                    label="Model"
+                    value={effectiveModel}
+                    onChange={(next) => {
+                      lock("tier");
+                      onModelChange(next);
+                      if (next === "chatgpt/unavailable" && onManageModels) {
+                        setOptions(false);
+                        onManageModels();
+                      }
+                    }}
+                    options={models.map((m) => ({ value: m.id, label: m.label, title: m.hint }))}
+                    disabled={busy}
+                    className="w-full"
+                  />
+                </dd>
+              </dl>
+              {onManageModels && (
+                <button
+                  type="button"
+                  className="mt-3 text-xs text-fg-secondary hover:text-fg"
+                  onClick={() => {
+                    setOptions(false);
+                    onManageModels();
+                  }}
+                >
+                  Manage AI connections
+                </button>
+              )}
+            </div>
           )}
+        </div>
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {slot}
           {liveAvailable && <LiveHistory entries={liveVoice.entries} onClear={liveVoice.clear} />}
-          {!disabled && !live && <MicButton dictation={dictation} size="md" />}
+          {voiceAvailable && !disabled && !live && <MicButton dictation={dictation} size="md" />}
           {live && (
             <Button
               variant="secondary"
@@ -695,10 +859,15 @@ export function Composer({
             shape={label ? "pill" : "icon"}
             onClick={send}
             disabled={!canSend}
-            aria-label={label ?? "Send"}
-            className={"shrink-0 whitespace-nowrap" + (label ? " h-8 py-0.5 pr-1" : "")}
+            aria-label={mode ? "Send" : (label ?? "Send")}
+            title="Send · ⌘↵"
+            className={
+              "shrink-0 whitespace-nowrap" +
+              (label ? " h-8 py-0.5 pr-1" : "") +
+              (mode && label ? " w-28" : "")
+            }
           >
-            {label}
+            {mode ? (classifying ? "Routing…" : "Send") : label}
             {mode ? (
               <ScapiActionIcon />
             ) : (

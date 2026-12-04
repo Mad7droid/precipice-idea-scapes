@@ -91,6 +91,20 @@ export async function consumeResponses(
 
 /** Bounded tool loop using the same tool schemas/executors as the existing canvas pipeline. */
 export async function runConnectedModel(options: RuntimeOptions): Promise<string> {
+  try {
+    return await runConnectedRequest(options);
+  } catch (error) {
+    if (error instanceof Error && /usage limit|credits|quota|credit balance/i.test(error.message)) {
+      throw new Error(
+        `${error.message} You can choose another connected model in Options → Model and send again.`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+async function runConnectedRequest(options: RuntimeOptions): Promise<string> {
   const claude = isClaudePlanModel(options.modelId);
   const provider = claude ? "Claude" : "ChatGPT";
   const fetcher =

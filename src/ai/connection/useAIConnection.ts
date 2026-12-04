@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { isDesktop } from "@/desktop/runtime";
 import { settingsRepository } from "@/persistence/settings";
 import {
@@ -34,7 +35,6 @@ const EMPTY: ConnectionSummary = { available: false, status: "disconnected", mod
 const CLAUDE_FOCUS_REUSE_MS = 60_000;
 
 async function nativeInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke } = await import("@tauri-apps/api/core");
   return args ? invoke<T>(command, args) : invoke<T>(command);
 }
 
@@ -72,9 +72,8 @@ export async function legacyConnection(
 /**
  * The one AI connection Scapi uses, and the model chosen for it.
  *
- * Only the selected connection is ever checked. Checking ChatGPT reads the Keychain and
- * checking Claude starts Claude Code, so connections nobody chose never cost a prompt or a
- * process. Each connection remembers its own model.
+ * Discover subscription connections so the composer can offer each connected provider.
+ * Each connection remembers its own model; selecting a model selects its connection.
  */
 export function useAIConnection() {
   const desktop = isDesktop();
@@ -200,13 +199,17 @@ export function useAIConnection() {
   useEffect(() => {
     if (!restored) return;
     void refresh(provider);
+    if (providers.includes("chatgpt") && provider !== "chatgpt") void checkChatGPT();
+    if (providers.includes("claude-plan") && provider !== "claude-plan") void checkClaude();
     const onFocus = () => {
+      // An external sign-in can finish while Claude remains selected. Refresh ChatGPT
+      // independently, so its newly available models appear without switching providers.
+      if (providers.includes("chatgpt")) void checkChatGPT();
       if (
-        provider === "claude-plan" &&
-        Date.now() - claudeCheckedAt.current < CLAUDE_FOCUS_REUSE_MS
+        providers.includes("claude-plan") &&
+        Date.now() - claudeCheckedAt.current >= CLAUDE_FOCUS_REUSE_MS
       )
-        return;
-      void refresh(provider);
+        void checkClaude();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
@@ -215,7 +218,7 @@ export function useAIConnection() {
   }, [restored, provider]);
 
   useEffect(() => {
-    if (provider !== "chatgpt" || summary.status !== "connecting") return;
+    if (summary.status !== "connecting") return;
     const timer = window.setInterval(() => void checkChatGPT(), 1200);
     return () => window.clearInterval(timer);
   }, [provider, summary.status, checkChatGPT]);
@@ -226,13 +229,27 @@ export function useAIConnection() {
     void settingsRepository.set("ai.connection", next);
   };
 
-  const models = modelsFor(provider, summary.models);
+  const selectedModels = modelsFor(provider, summary.models);
+  const models = [
+    ...selectedModels,
+    ...(provider !== "chatgpt" && providers.includes("chatgpt")
+      ? modelsFor("chatgpt", summary.status === "connected" ? summary.models : [])
+      : []),
+    ...(provider !== "claude-plan" && claude.connected ? modelsFor("claude-plan", []) : []),
+  ];
   const chosen = chosenModels[provider];
-  const modelId = chosen && models.some((model) => model.id === chosen) ? chosen : models[0].id;
+  const modelId =
+    chosen && selectedModels.some((model) => model.id === chosen) ? chosen : selectedModels[0].id;
   const changeModel = (id: string) => {
     if (!models.some((model) => model.id === id)) return;
-    setChosenModels((prev) => ({ ...prev, [provider]: id }));
-    void settingsRepository.set(PROVIDERS[provider].modelKey, id);
+    const target: ProviderId = id.startsWith("chatgpt/")
+      ? "chatgpt"
+      : id.startsWith("claude-plan/")
+        ? "claude-plan"
+        : "anthropic";
+    if (target !== provider) choose(target);
+    setChosenModels((prev) => ({ ...prev, [target]: id }));
+    void settingsRepository.set(PROVIDERS[target].modelKey, id);
   };
 
   const connect = async (newAccount = false) => {

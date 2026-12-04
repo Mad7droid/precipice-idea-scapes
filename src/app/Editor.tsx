@@ -171,7 +171,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
     () => window.innerWidth < INSPECTOR_COLLAPSE_BELOW || savedSession.rightCollapsed === true,
   );
   const [scapiOpen, setScapiOpen] = useState(savedSession.scapiOpen ?? false);
-  const [scapiMode, setScapiMode] = useState<"ask" | "edit">("ask");
+  const [scapiMode, setScapiMode] = useState<"ask" | "edit">("edit");
   /**
    * One draft behind both composers, and one record of which of them last sent.
    *
@@ -195,7 +195,6 @@ export function Editor({ scapeId }: { scapeId: string }) {
     setTypes,
     instructions,
     setInstructions,
-    routeChips,
     jevRouting,
     jevOnly,
     jevKey,
@@ -544,10 +543,11 @@ export function Editor({ scapeId }: { scapeId: string }) {
 
   /** One entry point for both composers, so a routed send lands the same way from either. */
   const sendFromComposer = (text: string, origin: "canvas" | "panel", route?: SendRoute) => {
+    if (busy || scapi.streaming || !requireLease() || !requireKey()) return false;
     if (!route) {
       if (scapiMode === "ask") handleAsk(text, origin);
       else void handleSend(text, origin);
-      return;
+      return true;
     }
     if (route.intent === "ask") handleAsk(text, origin, route);
     else if (route.intent === "connect") {
@@ -555,6 +555,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
       const ids = route.scope === "selection" ? useScapeStore.getState().selection : undefined;
       void handleConnect(ids, route.modelId);
     } else void handleSend(text, origin, route);
+    return true;
   };
 
   /**
@@ -592,7 +593,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
   };
 
   const routing: ComposerRouting = {
-    enabled: routeChips,
+    enabled: true,
     jevKey: jevRouting ? jevKey : "",
     jevOnly: jevRouting && jevOnly,
     getContext: () => {
@@ -782,13 +783,9 @@ export function Editor({ scapeId }: { scapeId: string }) {
       : undefined;
 
   const composerPlaceholder =
-    scapiMode === "ask"
-      ? scope === "selection"
-        ? "Ask about this selection…"
-        : "Ask about this scape…"
-      : scope === "selection"
-        ? "Describe a change to this selection…"
-        : starter.placeholder;
+    scope === "selection"
+      ? "Ask or describe a change to this selection…"
+      : "Ask a question or describe a change…";
 
   const selectedObject = selection.length === 1 && scape ? scape.objects[selection[0]] : undefined;
   /** Tags already in play, offered when marking a block so a shared vocabulary forms. */
@@ -944,6 +941,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
       modelId,
       models: appSettings.models,
       onModelChange: setModelId,
+      onManageModels: openAiSettings,
       scope,
       onScopeChange: setScope,
       types,
@@ -991,41 +989,6 @@ export function Editor({ scapeId }: { scapeId: string }) {
           </button>
         </div>
       </div>
-      {proposedEdit && (
-        <div
-          className="border-b border-subtle bg-inset p-4"
-          role="region"
-          aria-label="Review proposed edit"
-        >
-          <p className="text-sm text-fg">Review before editing</p>
-          <div className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs text-fg-secondary">
-            {proposedEdit.replace(/^.*?Scapi's proposal:\n/s, "")}
-          </div>
-          <p className="mt-1 text-xs text-fg-secondary">
-            {scope === "selection"
-              ? `Only the ${selection.length} selected block(s) can be changed.`
-              : "This edit can change the whole scape."}{" "}
-            The generator will interpret the proposal above. You can undo the result.
-          </p>
-          <div className="mt-3 flex gap-2">
-            <Button
-              variant="primary"
-              disabled={busy || scapi.streaming || readOnly}
-              onClick={() => {
-                const request = proposedEdit;
-                if (!requireLease() || !requireKey()) return;
-                setProposedEdit(null);
-                void handleSend(request, "panel");
-              }}
-            >
-              Apply proposed edit
-            </Button>
-            <Button variant="ghost" onClick={() => setProposedEdit(null)}>
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
       <div className="min-h-0 flex-1">
         <Suspense fallback={<div className="flex-1 bg-surface" />}>
           <ScapiPanel
@@ -1083,6 +1046,39 @@ export function Editor({ scapeId }: { scapeId: string }) {
                 })}
             composer={
               <div className="shrink-0 border-t border-subtle p-3">
+                {proposedEdit && (
+                  <div
+                    role="region"
+                    aria-label="Review proposed edit"
+                    className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-subtle bg-inset px-3 py-2.5"
+                  >
+                    <div className="min-w-[10rem] flex-1">
+                      <p className="text-sm text-fg">Apply this proposal?</p>
+                      <p className="text-xs text-fg-secondary">
+                        {scope === "selection"
+                          ? `${selection.length} selected blocks`
+                          : "Whole scape"}{" "}
+                        · Undo available
+                      </p>
+                    </div>
+                    <Button variant="ghost" size="sm" onClick={() => setProposedEdit(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={busy || scapi.streaming || readOnly}
+                      onClick={() => {
+                        const request = proposedEdit;
+                        if (!requireLease() || !requireKey()) return;
+                        setProposedEdit(null);
+                        void handleSend(request, "panel");
+                      }}
+                    >
+                      Apply
+                    </Button>
+                  </div>
+                )}
                 <Composer {...composerProps("panel")} />
               </div>
             }
@@ -1417,7 +1413,9 @@ export function Editor({ scapeId }: { scapeId: string }) {
           >
             <div
               className={
-                rightOverlay ? "absolute inset-y-0 right-0 z-sheet flex shadow-lg" : "contents"
+                rightOverlay
+                  ? "absolute inset-y-0 right-0 z-sheet flex shadow-lg"
+                  : "h-full w-full min-w-0"
               }
               style={rightOverlay ? { width: rightWidth } : undefined}
             >

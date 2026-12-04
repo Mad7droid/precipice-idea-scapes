@@ -5,6 +5,13 @@ numbered (see `docs/releases/`); entries are grouped by date and version.
 
 ## Unreleased
 
+## 2026-12-04 — 0.1.22
+
+- The Scapi composer uses a compact settings summary and a stable Send action. Requests route
+  automatically to answers or canvas edits; unclear intent requires confirmation. Connected
+  subscription models share one picker. Sent drafts clear, voice controls are desktop-only,
+  and proposal approval appears above the composer without repeating the proposal.
+
 ## 2026-11-17 — 0.1.21
 
 - Scapes now have local version history: automatic checkpoints, named milestones, canvas

@@ -3,6 +3,7 @@ import { webSearchUnavailableReason } from "@/ai/models";
 import { ScapiActionIcon } from "@/components/scapi/ScapiActionIcon";
 import { Button } from "@/design/Button";
 import { MicButton } from "@/dictation/MicButton";
+import { isDesktop } from "@/desktop/runtime";
 import { useDictation } from "@/dictation/useDictation";
 import { appendPhrase } from "@/dictation/vocabulary";
 import type { SearchAvailability } from "./types";
@@ -58,7 +59,7 @@ export function ScapiComposer({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (dictation.handleShortcut(e)) return;
+            if (isDesktop() && dictation.handleShortcut(e)) return;
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
               e.preventDefault();
               submit();
@@ -94,7 +95,7 @@ export function ScapiComposer({
             <span className="mono text-fg-tertiary">⌘↵</span>
           </div>
           <div className="flex items-center gap-1">
-            {!disabled && <MicButton dictation={dictation} />}
+            {isDesktop() && !disabled && <MicButton dictation={dictation} />}
             {streaming ? (
               // Matches the canvas composer: stop is a quiet control, not a second primary.
               <Button variant="neutral" size="sm" shape="icon" onClick={onCancel} aria-label="Stop">

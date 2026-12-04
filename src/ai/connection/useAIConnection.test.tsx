@@ -59,22 +59,72 @@ describe("desktop AI connection settings", () => {
       "claude-plan/sonnet",
       "claude-plan/haiku",
       "claude-plan/opus",
+      "chatgpt/unavailable",
     ]);
     act(() => settings.setModelId("claude-plan/opus"));
     expect(settings.modelId).toBe("claude-plan/opus");
     view.unmount();
   });
-  it("defaults to the Claude plan and checks only the selected connection", async () => {
+  it("defaults to the Claude plan and discovers the other subscription", async () => {
     const view = await mount();
     expect(settings.connection.provider).toBe("claude-plan");
     expect(settings.aiReady).toBe(true);
     const commands = invoke.mock.calls.map(([name]) => name);
     expect(commands).toContain("claude_status");
-    expect(commands).not.toContain("chatgpt_status");
+    expect(commands).toContain("chatgpt_status");
     // The one-time 0.1.15 upgrade check looks for a legacy key once, then records the default.
     expect(commands.filter((name) => name === "read_api_key")).toHaveLength(1);
     expect(commands).not.toContain("read_typesafe_key");
     expect(set).toHaveBeenCalledWith("ai.connection", "claude-plan");
+    view.unmount();
+  });
+  it("offers both connected subscriptions and switches provider with the selected model", async () => {
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command, args) =>
+      command === "chatgpt_status"
+        ? {
+            available: true,
+            status: "connected",
+            connectionId: "codex-account",
+            models: [{ id: "chatgpt/test", label: "Codex test" }],
+          }
+        : base(command, args),
+    );
+    const view = await mount();
+    expect(settings.models.some((model) => model.id === "chatgpt/test")).toBe(true);
+    act(() => settings.setModelId("chatgpt/test"));
+    expect(settings.connection.provider).toBe("chatgpt");
+    expect(settings.modelId).toBe("chatgpt/test");
+    expect(settings.models.some((model) => model.id === "claude-plan/sonnet")).toBe(true);
+    act(() => settings.setModelId("claude-plan/sonnet"));
+    expect(settings.connection.provider).toBe("claude-plan");
+    expect(settings.modelId).toBe("claude-plan/sonnet");
+    view.unmount();
+  });
+  it("discovers GPT models after external sign-in while Claude stays selected", async () => {
+    values.set("ai.connection", "claude-plan");
+    const view = await mount();
+    expect(settings.models.some((model) => model.id === "chatgpt/test")).toBe(false);
+    const base = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command, args) =>
+      command === "chatgpt_status"
+        ? {
+            available: true,
+            status: "connected",
+            connectionId: "new-account",
+            models: [{ id: "chatgpt/test", label: "GPT test" }],
+          }
+        : base(command, args),
+    );
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    });
+    expect(settings.connection.provider).toBe("claude-plan");
+    expect(settings.models.some((model) => model.id === "chatgpt/test")).toBe(true);
+    act(() => settings.setModelId("chatgpt/test"));
+    expect(settings.modelId).toBe("chatgpt/test");
+    expect(settings.connection.provider).toBe("chatgpt");
     view.unmount();
   });
   it("keeps 0.1.15 users with a saved Anthropic key on the API key connection", async () => {
