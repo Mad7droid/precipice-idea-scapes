@@ -242,6 +242,31 @@ describe("the recorded generation", () => {
     });
   });
 
+  it("groups automatic layout with generated edits so one undo restores the canvas", () => {
+    const store = useScapeStore;
+    store.getState().loadScape(emptyScape("scp_layout_undo"));
+    const before = structuredClone(store.getState().scape!);
+    const applier = createApplier({
+      dispatch: (action) => store.getState().dispatch(action),
+      onEvent: () => {},
+      requestLayout: (txId) => {
+        const id = store.getState().scape!.objectOrder[0];
+        store.getState().dispatchTx([{ type: "MoveObject", id, x: 120, y: 80 }], txId);
+      },
+    });
+    applier.apply("CreateObject", {
+      id: "obj_qa",
+      objectType: "note",
+      title: "QA",
+      data: { body: "Test only" },
+    });
+    applier.finish();
+    expect(store.getState().undoStack).toHaveLength(1);
+    expect(store.getState().undoStack[0].txId).toBe(applier.txId);
+    store.getState().undo();
+    expect({ ...store.getState().scape!, updatedAt: 0 }).toEqual({ ...before, updatedAt: 0 });
+  });
+
   it("leaves a consistent, undoable state when cancelled mid-stream", async () => {
     useScapeStore.getState().loadScape(emptyScape("scp_t", "Untitled scape"));
     const before = structuredClone(useScapeStore.getState().scape!);

@@ -328,7 +328,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
     }
   };
   const generation = useGeneration({
-    requestLayout: () => commands.current?.relayout(),
+    requestLayout: (txId) => commands.current?.relayout(undefined, txId),
     beforeRun: captureAiBoundary,
     afterRun: (partial) => captureAiBoundary(partial ? "ai-partial" : "ai"),
   });
@@ -655,7 +655,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
       const applier = createApplier({
         dispatch: (action) => useScapeStore.getState().dispatch(action),
         onEvent: () => undefined,
-        requestLayout: () => commands.current?.relayout(),
+        requestLayout: (txId) => commands.current?.relayout(undefined, txId),
         allowedTypes,
       });
       for (const payload of payloads) {

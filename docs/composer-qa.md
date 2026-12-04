@@ -42,6 +42,10 @@ approval and textarea fill the panel and that no horizontal page scrollbar appea
 `display: contents` at the panel's percentage-width boundary; browser-only checks missed
 this native layout regression.
 
+Send a fictional creation request with actual automatic layout enabled, then use the edit's
+Undo action. Verify both created objects and layout changes revert together. The applier
+regression suite covers the shared transaction; a mocked canvas that ignores layout cannot.
+
 ## Environment limits
 
 GPT subscription models require a ChatGPT model connection in the Mac app or the loopback
