@@ -20,6 +20,7 @@ Maintained guides for the current source tree:
 | [UX implementation record](ux-implementation-record.md)   | Implemented scope, measured checks and remaining acceptance limits        |
 | [Local preview guide](ux-design-preview.html)             | Actual-app comparison and workflow acceptance checklist                   |
 | [Screenshot provenance](screenshots/README.md)            | Public demo images and safe capture procedure                             |
+| [Composer QA](composer-qa.md)                             | Functional release gates, intent evals, provider discovery and visual checks |
 
 [Desktop AI connections](desktop-ai-connections.md) describes the ChatGPT/Claude plan
 candidate, its test coverage and release gates.

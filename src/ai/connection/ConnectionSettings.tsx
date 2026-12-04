@@ -73,7 +73,7 @@ export function AISettings({
           value={settings.modelId}
           onChange={settings.setModelId}
           options={settings.models.map((m) => ({ value: m.id, label: m.label, title: m.hint }))}
-          disabled={c.provider === "chatgpt" && c.status !== "connected"}
+          disabled={c.busy || c.claudeConnecting}
           className="w-full"
         />
         <p className="text-xs text-fg-tertiary">
@@ -375,24 +375,23 @@ function AnthropicKey({
   );
 }
 
-type RoutingMode = "off" | "local" | "jev";
+type RoutingMode = "local" | "jev";
 const ROUTING_MODES: { value: RoutingMode; label: string }[] = [
-  { value: "off", label: "Off" },
   { value: "local", label: "On device" },
   { value: "jev", label: "Jev" },
 ];
 
 function RoutingSettings({ settings: s }: { settings: Settings }) {
-  const mode: RoutingMode = !s.routeChips ? "off" : s.jevRouting ? "jev" : "local";
+  const mode: RoutingMode = s.jevRouting ? "jev" : "local";
   const setMode = (next: RoutingMode) => {
-    s.setRouteChips(next !== "off");
+    s.setRouteChips(true);
     s.setJevRouting(next === "jev");
   };
   return (
-    <Group title="Routing suggestions">
+    <Group title="Request routing">
       <div
         role="radiogroup"
-        aria-label="Routing suggestions"
+        aria-label="Request routing"
         className="flex items-center gap-0.5 rounded-full border border-subtle bg-inset p-0.5"
       >
         {ROUTING_MODES.map((option) => (
@@ -414,11 +413,9 @@ function RoutingSettings({ settings: s }: { settings: Settings }) {
         ))}
       </div>
       <p className="text-xs text-fg-tertiary">
-        {mode === "off"
-          ? "You pick Ask or Edit, scope and model yourself."
-          : mode === "local"
-            ? "Suggests Ask or Edit, scope and model from your draft, on this device. You review before sending."
-            : "Jev is TypeSafe’s hosted routing model: it reads your draft and suggests Ask or Edit, scope and model. Experimental. Sends draft text, selection counts and types, and short-command target titles to TypeSafe. Never audio or object contents."}
+        {mode === "local"
+          ? "Routes clear requests on this device. Asks whether to answer or edit when intent is unclear."
+          : "Jev is TypeSafe’s hosted routing model: it reads your draft and suggests Ask or Edit, scope and model. Experimental. Sends draft text, selection counts and types, and short-command target titles to TypeSafe. Never audio or object contents."}
       </p>
       {mode === "jev" && (
         <div className="space-y-2">

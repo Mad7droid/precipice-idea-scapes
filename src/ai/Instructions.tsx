@@ -135,13 +135,22 @@ export function InstructionsPill({
       >
         {set && <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />}
         Instructions
+        <svg
+          width="10"
+          height="10"
+          viewBox="0 0 10 10"
+          aria-hidden
+          className={"shrink-0" + (open ? " rotate-180" : "")}
+        >
+          <path d="M2 6.5 5 3.5l3 3" stroke="currentColor" strokeWidth="1.4" fill="none" />
+        </svg>
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label="Scape instructions"
-          className="absolute bottom-full left-0 z-10 mb-1.5 w-[min(420px,calc(100vw-48px))] rounded-lg border border-subtle bg-raised p-3 shadow-md"
+          className="absolute bottom-full right-0 z-10 mb-1.5 w-[min(19rem,calc(100vw-48px))] rounded-lg border border-subtle bg-raised p-3 shadow-md"
         >
           <label htmlFor="scape-instructions" className="mb-1 block text-xs text-fg-secondary">
             How AI should work in this scape

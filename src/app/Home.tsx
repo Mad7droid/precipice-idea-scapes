@@ -201,7 +201,7 @@ export function Home({ page = "home" }: { page?: HomePage }) {
   const create = (request: string | null, chosen = starterId) => {
     if (request !== null && !appSettings.aiReady) {
       setSettings("ai");
-      return;
+      return false;
     }
     void run("creation", async () => {
       const starter = getStarter(chosen);
@@ -513,7 +513,7 @@ export function Home({ page = "home" }: { page?: HomePage }) {
                   onDraftChange={setDraft}
                   busy={busy.has("creation")}
                   onCreate={create}
-                  onSettings={() => setSettings("general")}
+                  onSettings={() => setSettings("ai")}
                   inputRef={prompt}
                 />
               </div>

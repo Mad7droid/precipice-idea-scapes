@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { decide, merge, type RouteBaseline } from "@/ai/router/decide";
 import { heuristicRoute } from "@/ai/router/heuristics";
 import type { LocalCommand, RouteContext, SendRoute } from "@/ai/router/types";
+import { requiresIntentConfirmation } from "@/ai/router/intentGate";
 
 /**
  * Live voice: each spoken phrase is routed and run as soon as it is heard — no draft, no Send.
@@ -46,6 +47,7 @@ export interface UseLiveVoiceOptions {
   failed?: boolean;
   onSend: (text: string, route: SendRoute) => void;
   onCommand?: (command: LocalCommand) => void;
+  onAmbiguous?: (text: string, route: SendRoute) => void;
 }
 
 /** A run that has not visibly started by now was refused (no AI connection, read-only tab). */
@@ -71,17 +73,20 @@ export function useLiveVoice({
   failed = false,
   onSend,
   onCommand,
+  onAmbiguous,
 }: UseLiveVoiceOptions) {
   const [entries, setEntries] = useState<LiveEntry[]>([]);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
   const versions = useRef(new Map<number, number>());
   const [tick, setTick] = useState(0);
-  const decisions = useRef(new Map<number, { route: SendRoute; command?: LocalCommand } | null>());
+  const decisions = useRef(
+    new Map<number, { route: SendRoute; command?: LocalCommand; ambiguous?: boolean } | null>(),
+  );
   const running = useRef<{ id: number; startedAt: number; seenBusy: boolean } | null>(null);
   const sequence = useRef(0);
-  const latest = useRef({ baseline, context, jevKey, jevOnly, onSend, onCommand });
-  latest.current = { baseline, context, jevKey, jevOnly, onSend, onCommand };
+  const latest = useRef({ baseline, context, jevKey, jevOnly, onSend, onCommand, onAmbiguous });
+  latest.current = { baseline, context, jevKey, jevOnly, onSend, onCommand, onAmbiguous };
 
   const update = useCallback((id: number, patch: Partial<LiveEntry>) => {
     setEntries((prev) => prev.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
@@ -102,7 +107,11 @@ export function useLiveVoice({
         const suggestion = merge(local, jev);
         const decision = decide(base(), suggestion, new Set());
         const command = latest.current.onCommand ? decision.command : undefined;
-        decisions.current.set(id, { route: decision.route, ...(command ? { command } : {}) });
+        decisions.current.set(id, {
+          route: decision.route,
+          ambiguous: requiresIntentConfirmation(suggestion, decision),
+          ...(command ? { command } : {}),
+        });
         update(id, {
           stage: "queued",
           action: command ? command.kind : labelFor(decision.route.intent),
@@ -127,7 +136,11 @@ export function useLiveVoice({
               // Jev alone: its answer is the whole suggestion, no on-device merge.
               const decision = decide(base(), result.suggestion, new Set());
               const command = latest.current.onCommand ? decision.command : undefined;
-              decisions.current.set(id, { route: decision.route, ...(command ? { command } : {}) });
+              decisions.current.set(id, {
+                route: decision.route,
+                ambiguous: requiresIntentConfirmation(result.suggestion, decision),
+                ...(command ? { command } : {}),
+              });
               update(id, {
                 stage: "queued",
                 action: command ? command.kind : labelFor(decision.route.intent),
@@ -227,6 +240,11 @@ export function useLiveVoice({
     }
     if (!decision) {
       update(next.id, { stage: "skipped" });
+      return;
+    }
+    if (decision.ambiguous && latest.current.onAmbiguous) {
+      update(next.id, { stage: "skipped", waitMs });
+      latest.current.onAmbiguous(next.text, decision.route);
       return;
     }
     running.current = { id: next.id, startedAt, seenBusy: false };

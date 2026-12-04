@@ -138,10 +138,17 @@ export function useRoute({ text, enabled, jevKey, jevOnly = false, getContext }:
     controller.current?.abort();
     controller.current = null;
     queued.current = undefined;
-    setSuggestion(null);
+    // While typing, the last route stays put so the controls do not flicker back to the manual
+    // baseline on every keystroke. A recognised command is the exception: it belongs to the
+    // exact words that named it, and Enter must never run it for a different draft.
+    setSuggestion((prev) => {
+      if (!prev?.command) return prev;
+      const { command: _dropped, ...rest } = prev;
+      return rest;
+    });
     setPending(false);
-    setJev("off");
     if (!enabled) {
+      setJev("off");
       setSuggestion(null);
       setPending(false);
       return;

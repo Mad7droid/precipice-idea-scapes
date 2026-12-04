@@ -82,6 +82,7 @@ export function CreationPanel({
           modelId={modelId}
           models={models}
           onModelChange={setModelId}
+          onManageModels={onSettings}
           scope="scape"
           onScopeChange={() => {}}
           types={types}

@@ -34,6 +34,13 @@ publication service, hosted MCP connector, and built-in desktop MCP live in this
 - Use TypeScript, absolute `@/` imports, Prettier defaults, and colocated Vitest tests.
 - Preserve the design tokens in `src/design/tokens.css`; do not add ad hoc visual constants.
 - Keep user-visible changes recorded in `CHANGELOG.md`.
+- Before pushing UI changes, save before/after captures in the local
+  `.context/Screenshot Library/YYYY-MM-DD-change-name/` and update its index with the branch,
+  commit, surface, viewport, states checked and remaining limitations. Keep this library local
+  and gitignored. Follow `docs/screenshots/README.md` for any captures intended for publication.
+- Composer and AI-connection changes must pass `pnpm qa:composer` and the acceptance matrix
+  in `docs/composer-qa.md`. Verify interactions and provider discovery as well as appearance;
+  don't report live-account or microphone flows as passed from mocked tests alone.
 - Do not commit `.env` files, private Scapes, `Precipice-library.json`, credentials, database
   copies, signing material, or build artifacts.
 

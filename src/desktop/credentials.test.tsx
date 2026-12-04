@@ -40,7 +40,9 @@ afterEach(() => {
 describe("desktop credentials", () => {
   it("restores from Keychain and never writes credentials into browser storage", async () => {
     sessionStorage.setItem("anthropic.apiKey", "stale-browser-key");
-    native.invoke.mockResolvedValueOnce("sk-ant-saved");
+    native.invoke.mockImplementation(async (command) =>
+      command === "read_api_key" ? "sk-ant-saved" : null,
+    );
     const sessionWrite = vi.spyOn(Storage.prototype, "setItem");
     await mount();
     expect(state.apiKey).toBe("sk-ant-saved");
@@ -67,7 +69,9 @@ describe("desktop credentials", () => {
     expect(state.credentials.saved).toBe(false);
   });
   it("does not claim a denied deletion succeeded or erase the usable session key", async () => {
-    native.invoke.mockResolvedValueOnce("sk-ant-saved");
+    native.invoke.mockImplementation(async (command) =>
+      command === "read_api_key" ? "sk-ant-saved" : null,
+    );
     await mount();
     native.invoke.mockRejectedValueOnce(new Error("secret native diagnostic"));
     await act(async () => {
@@ -79,7 +83,10 @@ describe("desktop credentials", () => {
     expect(state.credentials.error).not.toContain("secret");
   });
   it("allows session use after a read failure without silently persisting", async () => {
-    native.invoke.mockRejectedValueOnce(new Error("locked"));
+    native.invoke.mockImplementation(async (command) => {
+      if (command === "read_api_key") throw new Error("locked");
+      return null;
+    });
     await mount();
     expect(state.ready).toBe(true);
     expect(state.credentials.error).toContain("Could not read");
@@ -88,7 +95,9 @@ describe("desktop credentials", () => {
     expect(sessionStorage.length).toBe(0);
   });
   it("keeps the old saved value when replacement fails", async () => {
-    native.invoke.mockResolvedValueOnce("sk-ant-old");
+    native.invoke.mockImplementation(async (command) =>
+      command === "read_api_key" ? "sk-ant-old" : null,
+    );
     await mount();
     native.invoke.mockRejectedValueOnce(new Error("denied"));
     await act(async () => {

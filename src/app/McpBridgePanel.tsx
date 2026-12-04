@@ -22,8 +22,8 @@ export function McpBridgePanel({
             Agent connection
           </h3>
           <p className={embedded ? "text-xs text-fg-secondary" : "mt-1 text-xs text-fg-tertiary"}>
-            Share this open scape with a local Codex or Claude connection. Nothing is uploaded or
-            retained.
+            Pair this browser tab with a running Precipice MCP bridge. This gives an agent canvas
+            access; choose the model for Scapi separately in Settings → AI.
           </p>
         </div>
         <Button
@@ -38,7 +38,10 @@ export function McpBridgePanel({
 
       {bridge.status === "unavailable" && (
         <p className="mt-2 text-xs text-danger">
-          Make sure Precipice is configured in Claude Desktop and restart Claude, then try again.
+          The local MCP bridge is unreachable at 127.0.0.1:38383. Start the Precipice MCP server
+          through your agent, then retry. In a source checkout, configure the agent to run node with
+          the absolute path to mcp/server.mjs. Restart that agent after changing its MCP
+          configuration.
         </p>
       )}
 

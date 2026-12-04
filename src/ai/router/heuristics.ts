@@ -114,8 +114,15 @@ export function heuristicRoute(text: string, context: RouteContext): RouteSugges
     intent = "edit";
   else if (QUESTION_START.test(phrase) || /\?\s*$/.test(text)) intent = "ask";
   if (intent) {
-    suggestion.intent = { value: intent, confidence: 0.75 };
-    suggestion.alternative = intent === "ask" ? "edit" : "ask";
+    const explicit =
+      intent === "connect" ||
+      EDIT_START.test(phrase) ||
+      EDIT_START.test(phrase.replace(SOFTENER, "")) ||
+      /^(what|why|how|which|who|where|when|explain|summari[sz]e|compare|tell me|list)\b/i.test(
+        phrase,
+      );
+    suggestion.intent = { value: intent, confidence: explicit ? 0.9 : 0.75 };
+    if (!explicit) suggestion.alternative = intent === "ask" ? "edit" : "ask";
   }
 
   if (context.selection.count > 0) {

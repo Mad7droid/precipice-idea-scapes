@@ -149,7 +149,7 @@ export function AgentDock() {
           className="flex items-center gap-2 rounded-full border border-subtle bg-surface px-3 py-1 text-2xs text-fg-tertiary shadow-sm"
         >
           <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
-          {connected.join(", ")} connected
+          {connected.join(", ")} · canvas access
         </div>
       )}
     </div>
