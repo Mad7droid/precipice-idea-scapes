@@ -48,6 +48,14 @@ regression suite covers the shared transaction; a mocked canvas that ignores lay
 
 ## Environment limits
 
+Run `pnpm qa:mobile` for the focused compact layout/composer gate.
+Mobile regressions: `src/design/Sheet.test.tsx` checks keyboard/action-bar geometry and
+`src/app/Editor.focus.test.tsx` checks that expanding Outline persists at compact width.
+These DOM tests do not certify physical keyboard, safe-area or touch behavior. Before a
+mobile release, capture 375/390/430 px portrait and landscape views, open each sheet,
+expand/collapse Outline, type a multiline prompt, open Options/Instructions, and check
+that Send and Close remain reachable with the keyboard open.
+
 GPT subscription models require a ChatGPT model connection in the Mac app or the loopback
 developer preview (`127.0.0.1`). A hosted browser build cannot use a local Codex process as a
 generation provider. A Codex MCP badge means canvas access only. Hosted agent setup also

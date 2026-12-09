@@ -183,6 +183,7 @@ export function Editor({ scapeId }: { scapeId: string }) {
   const [lastOrigin, setLastOrigin] = useState<"canvas" | "panel">("canvas");
   const [dismissedTurnId, setDismissedTurnId] = useState<string | null>(null);
   const [scapiWide, setScapiWide] = useState(false);
+  const [outlineSnap, setOutlineSnap] = useState<"half" | "full">("half");
   const [theme, setTheme, resolvedTheme] = useTheme();
   const appSettings = useAppSettings();
   const {
@@ -1484,7 +1485,10 @@ export function Editor({ scapeId }: { scapeId: string }) {
             onClose={() => setOutlineSheetOpen(false)}
             title="Outline"
             snaps={["closed", "half", "full"]}
-            snap="half"
+            snap={outlineSnap}
+            onSnapChange={(snap) => {
+              if (snap === "half" || snap === "full") setOutlineSnap(snap);
+            }}
           >
             <Outline
               scape={scape}
