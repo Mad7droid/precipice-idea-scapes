@@ -71,7 +71,10 @@ export function Sheet({
     v: number;
   } | null>(null);
 
-  const available = Math.max(0, vh - bottomOffset);
+  const bottom = Math.max(keyboardInset, bottomOffset);
+  // The visual viewport already excludes the keyboard. Reserve only the part of the
+  // action bar that extends above it, rather than subtracting the bar twice.
+  const available = Math.max(0, vh - Math.max(0, bottom - keyboardInset));
   const restingHeight = sheetHeightFor(snap === "closed" ? "half" : snap, available);
   const height = dragHeight ?? restingHeight;
 
@@ -172,7 +175,7 @@ export function Sheet({
         className={`fixed inset-x-0 z-sheet flex animate-sheet-enter flex-col rounded-t-[var(--sheet-radius)] border-t border-subtle bg-raised shadow-lg focus-self ${
           dragHeight === null ? "transition-[height,bottom] duration-base ease-out" : ""
         }`}
-        style={{ height, bottom: Math.max(keyboardInset, bottomOffset) }}
+        style={{ height, bottom }}
       >
         <div {...dragHandlers} className="touch-callout-none shrink-0 cursor-grab touch-none">
           <div className="flex justify-center pb-1 pt-2">

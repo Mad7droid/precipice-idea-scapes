@@ -1,7 +1,7 @@
 {
   "name": "precipice",
   "private": true,
-  "version": "0.1.23",
+  "version": "0.1.24",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "qa:composer": "vitest run src/ai/Composer.test.tsx src/ai/router/intentGate.evals.test.ts src/ai/connection/useAIConnection.test.tsx src/ai/connection/desktop.test.ts src/ai/live/useLiveVoice.test.tsx src/app/Home.test.tsx src/desktop/credentials.test.tsx src/ai/ai.test.ts src/ai/useGeneration.test.tsx",
     "eval:routing": "node scripts/eval-routing.mjs",
+    "qa:mobile": "vitest run src/design/Sheet.test.tsx src/shared/useLayout.test.tsx src/core/viewport.test.ts src/app/Editor.focus.test.tsx src/ai/Composer.test.tsx",
     "test:mcp": "node --test mcp/*.mcp-test.mjs",
     "mcp": "node mcp/server.mjs",
     "verify": "pnpm check:version && pnpm check:worker && pnpm build && pnpm test",

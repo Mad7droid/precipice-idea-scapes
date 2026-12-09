@@ -5,6 +5,11 @@ numbered (see `docs/releases/`); entries are grouped by date and version.
 
 ## Unreleased
 
+## 2026-12-10 — 0.1.24
+
+- Mobile Outline retains its expanded sheet size. Sheets reserve only the portion of the
+  bottom action bar above the keyboard, preserving usable height while typing.
+
 ## 2026-12-04 — 0.1.23
 
 - Automatic layout now shares the AI edit's undo transaction. Undo restores the canvas

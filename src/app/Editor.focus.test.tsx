@@ -85,6 +85,31 @@ function finishFocus() {
 }
 
 describe("editor block focus", () => {
+  it("keeps the mobile outline expanded after tapping its sheet grabber", () => {
+    const width = window.innerWidth;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 375 });
+      act(() => window.dispatchEvent(new Event("resize")));
+      const outline = Array.from(document.querySelectorAll("button")).find(
+        (button) => button.textContent === "Outline",
+      )!;
+      act(() => outline.click());
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      const before = Number.parseFloat(dialog.style.height);
+      const grabber = dialog.querySelector<HTMLElement>(".touch-none")!;
+      act(() =>
+        grabber.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientY: 400 })),
+      );
+      act(() =>
+        grabber.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientY: 400 })),
+      );
+      expect(Number.parseFloat(dialog.style.height)).toBeGreaterThan(before);
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+      act(() => window.dispatchEvent(new Event("resize")));
+    }
+  });
+
   it.each([
     ["n", "note"],
     ["j", "journey"],
