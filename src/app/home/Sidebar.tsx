@@ -190,7 +190,9 @@ export function MobileNav({
   return (
     <div className="border-b border-subtle bg-surface pt-safe-top md:hidden">
       <div className="flex items-center justify-between px-4 py-2.5">
-        <Brand />
+        <span aria-label="Precipice" className="shrink-0">
+          <Brand compact />
+        </span>
         <div className="flex items-center gap-1">
           <button
             type="button"

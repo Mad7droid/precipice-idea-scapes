@@ -9,6 +9,7 @@ numbered (see `docs/releases/`); entries are grouped by date and version.
 
 - Mobile Outline retains its expanded sheet size. Sheets reserve only the portion of the
   bottom action bar above the keyboard, preserving usable height while typing.
+- The mobile home header uses the compact logo so every action fits on narrow phones.
 
 ## 2026-12-04 — 0.1.23
 
